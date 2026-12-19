@@ -12,10 +12,14 @@ GID = -1003971694622
 class FakeBot:
     def __init__(self):
         self.messages = []
+        self.deleted = []
 
     async def send_message(self, chat_id, text, **kwargs):
         self.messages.append((chat_id, text, kwargs))
         return SimpleNamespace(message_id=len(self.messages))
+
+    async def delete_message(self, chat_id, message_id):
+        self.deleted.append((chat_id, message_id))
 
 
 class FakeMessage:
@@ -190,6 +194,39 @@ async def test_0930_task_push_sends_one_meme_to_work_topic_with_week_caption(mon
 
 def test_default_push_schedule_is_single_0930_in_tasks():
     assert config.PUSH_SCHEDULE == {"push_create": "09:30"}
+
+
+@pytest.mark.asyncio
+async def test_finished_group_call_stays_in_topic_dm_is_deleted(monkeypatch):
+    marked = []
+    monkeypatch.setattr(scheduler.ddb, "now_ts", lambda: 1_800_000_000)
+    monkeypatch.setattr(scheduler.ddb, "due_reminders", lambda now: [])
+    monkeypatch.setattr(
+        scheduler.ddb,
+        "stale_call_messages",
+        lambda now: [
+            {
+                "gid": GID, "rid": "call-topic", "kind": "call",
+                "sent_chat_id": GID, "sent_message_id": 41,
+            },
+            {
+                "gid": GID, "rid": "call-dm", "kind": "call_dm",
+                "sent_chat_id": 388434409, "sent_message_id": 42,
+            },
+        ],
+    )
+    monkeypatch.setattr(scheduler.ddb, "stale_sent_reminders", lambda threshold: [])
+    monkeypatch.setattr(
+        scheduler.ddb,
+        "mark_reminder",
+        lambda gid, rid, status: marked.append((gid, rid, status)),
+    )
+    bot = FakeBot()
+
+    await scheduler.scan_due_reminders(bot)
+
+    assert bot.deleted == [(388434409, 42)]
+    assert marked == [(GID, "call-topic", "done"), (GID, "call-dm", "done")]
 
 
 @pytest.mark.asyncio

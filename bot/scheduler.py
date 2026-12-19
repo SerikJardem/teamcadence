@@ -203,12 +203,17 @@ async def scan_due_reminders(bot: Bot) -> None:
         except Exception:  # noqa: BLE001
             log.exception("Ошибка отправки rid=%s", rem["rid"])
 
-    # 2) убрать сообщения о коллах, которые закончились
+    # 2) колл закончился: личку подчищаем, сообщения в топике «Коллы» оставляем.
+    # Удаление последнего поста в топике возвращает превью к служебному
+    # «Topic created» и снова показывает его как непрочитанный алерт.
     for r in ddb.stale_call_messages(now):
-        try:
-            await bot.delete_message(r["sent_chat_id"], r["sent_message_id"])
-        except Exception:  # noqa: BLE001
-            pass
+        chat_id = r["sent_chat_id"]
+        message_id = r["sent_message_id"]
+        if chat_id and message_id and int(chat_id) > 0:
+            try:
+                await bot.delete_message(chat_id, message_id)
+            except Exception:  # noqa: BLE001
+                pass
         ddb.mark_reminder(r["gid"], r["rid"], "done")
 
     # 3) авто-протухание молчунов (только личные таски)
